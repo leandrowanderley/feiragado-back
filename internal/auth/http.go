@@ -5,8 +5,9 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
+	"mime"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"unicode"
@@ -61,6 +62,11 @@ func invalido(w http.ResponseWriter, mensagem string) {
 }
 
 func lerPedido(w http.ResponseWriter, r *http.Request) (p pedido, ok bool) {
+	// Barra formulário de outro site, que não consegue mandar este tipo sem preflight.
+	if tipo, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || tipo != "application/json" {
+		invalido(w, "Envie os dados em JSON válido.")
+		return p, false
+	}
 	corpo, err := io.ReadAll(http.MaxBytesReader(w, r.Body, corpoMaximo))
 	if err == nil {
 		err = json.Unmarshal(corpo, &p)
@@ -118,13 +124,48 @@ func validarSenha(w http.ResponseWriter, v *string, minimo int) (string, bool) {
 	return "", false
 }
 
-// chave usa o IP da conexão. Atrás de proxy (VPS) será preciso ler o IP repassado por ele.
-func chave(rota string, r *http.Request, email string) string {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+// origem é o IP da conexão; IPv6 conta por /64, que costuma ser de um assinante só.
+// Atrás de proxy (VPS) será preciso ler o IP repassado por ele.
+func origem(remoto string) string {
+	ap, err := netip.ParseAddrPort(remoto)
 	if err != nil {
-		ip = r.RemoteAddr
+		return remoto
 	}
-	return rota + " " + ip + " " + email
+	ip := ap.Addr().Unmap().WithZone("")
+	if ip.Is4() {
+		return ip.String()
+	}
+	rede, _ := ip.Prefix(64)
+	return rede.String()
+}
+
+// tentativa é a reserva nos dois limites: o do IP e o do IP com o e-mail.
+type tentativa struct{ ip, email string }
+
+func (s *Servico) reservar(rota string, maximoIP int, r *http.Request, email string) (tentativa, bool) {
+	ip := rota + " " + origem(r.RemoteAddr)
+	t := tentativa{ip: ip, email: ip + " " + email}
+	if !s.limite.tentar(t.ip, maximoIP) {
+		return t, false
+	}
+	if !s.limite.tentar(t.email, maximoFalhas) {
+		s.limite.devolver(t.ip)
+		return t, false
+	}
+	return t, true
+}
+
+// desistir trata falha que não é do cliente. Quem cancela o pedido não recupera a tentativa.
+func (s *Servico) desistir(w http.ResponseWriter, r *http.Request, t tentativa, acao string, err error) {
+	if r.Context().Err() == nil {
+		s.limite.devolver(t.ip)
+		s.limite.devolver(t.email)
+	}
+	if errors.Is(err, errOcupado) {
+		muitasTentativas(w)
+		return
+	}
+	falhaInterna(w, acao, err)
 }
 
 func muitasTentativas(w http.ResponseWriter) {
@@ -170,8 +211,8 @@ func (s *Servico) rotaCadastro(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	k := chave("cadastro", r, email)
-	if !s.limite.tentar(k) {
+	t, ok := s.reservar("cadastro", maximoCadastroIP, r, email)
+	if !ok {
 		muitasTentativas(w)
 		return
 	}
@@ -180,11 +221,12 @@ func (s *Servico) rotaCadastro(w http.ResponseWriter, r *http.Request) {
 		httpapi.Falha(w, http.StatusConflict, "email_em_uso", "Este e-mail já tem cadastro.")
 		return
 	}
-	s.limite.devolver(k)
 	if err != nil {
-		falhaInterna(w, "cadastrar", err)
+		s.desistir(w, r, t, "cadastrar", err)
 		return
 	}
+	// No IP o sucesso continua contando.
+	s.limite.devolver(t.email)
 	s.abrir(w, http.StatusCreated, c, token)
 }
 
@@ -201,8 +243,8 @@ func (s *Servico) rotaLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	k := chave("login", r, email)
-	if !s.limite.tentar(k) {
+	t, ok := s.reservar("login", maximoLoginIP, r, email)
+	if !ok {
 		muitasTentativas(w)
 		return
 	}
@@ -212,11 +254,12 @@ func (s *Servico) rotaLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.limite.devolver(k)
-		falhaInterna(w, "entrar", err)
+		s.desistir(w, r, t, "entrar", err)
 		return
 	}
-	s.limite.limpar(k)
+	// Login certo zera o e-mail, mas no IP só não conta.
+	s.limite.devolver(t.ip)
+	s.limite.limpar(t.email)
 	s.abrir(w, http.StatusOK, c, token)
 }
 

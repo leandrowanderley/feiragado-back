@@ -27,7 +27,12 @@ type Servico struct {
 }
 
 func Novo(r repositorio, cookieSeguro bool) *Servico {
-	return &Servico{repo: r, limite: novoLimitador(), cookieSeguro: cookieSeguro, hashFalso: gerarHash("")}
+	// Sem concorrência na subida, o hash não falha.
+	hashFalso, err := gerarHash(context.Background(), "")
+	if err != nil {
+		panic(err)
+	}
+	return &Servico{repo: r, limite: novoLimitador(), cookieSeguro: cookieSeguro, hashFalso: hashFalso}
 }
 
 func novoID() string {
@@ -53,7 +58,11 @@ func novaSessao() (token string, s sessaoNova) {
 func (s *Servico) cadastrar(ctx context.Context, nome, email, senha string) (conta, string, error) {
 	id := novoID()
 	token, sessao := novaSessao()
-	if err := s.repo.criar(ctx, id, nome, email, gerarHash(senha), sessao); err != nil {
+	hash, err := gerarHash(ctx, senha)
+	if err != nil {
+		return conta{}, "", err
+	}
+	if err := s.repo.criar(ctx, id, nome, email, hash, sessao); err != nil {
 		return conta{}, "", err
 	}
 	return conta{ID: id, Nome: nome, Email: email}, token, nil
@@ -62,13 +71,15 @@ func (s *Servico) cadastrar(ctx context.Context, nome, email, senha string) (con
 func (s *Servico) entrar(ctx context.Context, email, senha string) (conta, string, error) {
 	id, hash, err := s.repo.credencial(ctx, email)
 	if errors.Is(err, errNaoEncontrado) {
-		conferirSenha(senha, s.hashFalso)
+		if _, err := conferirSenha(ctx, senha, s.hashFalso); err != nil {
+			return conta{}, "", err
+		}
 		return conta{}, "", errCredenciais
 	}
 	if err != nil {
 		return conta{}, "", err
 	}
-	ok, err := conferirSenha(senha, hash)
+	ok, err := conferirSenha(ctx, senha, hash)
 	if err != nil {
 		return conta{}, "", err
 	}

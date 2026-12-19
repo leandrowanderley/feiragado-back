@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -96,11 +98,16 @@ type cliente struct {
 	t      *testing.T
 	h      http.Handler
 	cookie *http.Cookie
+	remoto string
 }
 
 func (c *cliente) pedir(metodo, caminho, corpo string, status int, trecho string) *httptest.ResponseRecorder {
 	c.t.Helper()
 	r := httptest.NewRequest(metodo, "/api/v1"+caminho, strings.NewReader(corpo))
+	r.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if c.remoto != "" {
+		r.RemoteAddr = c.remoto
+	}
 	if c.cookie != nil {
 		r.AddCookie(c.cookie)
 	}
@@ -259,16 +266,131 @@ func TestCookieSeguroEAdmin(t *testing.T) {
 }
 
 func TestSenha(t *testing.T) {
-	h := gerarHash(senha)
-	if !strings.HasPrefix(h, "$argon2id$v=19$m=19456,t=2,p=1$") || h == gerarHash(senha) {
+	ctx := context.Background()
+	h, err := gerarHash(ctx, senha)
+	outro, _ := gerarHash(ctx, senha)
+	if err != nil || !strings.HasPrefix(h, "$argon2id$v=19$m=19456,t=2,p=1$") || h == outro {
 		t.Fatalf("hash = %q", h)
 	}
 	for tentativa, quero := range map[string]bool{senha: true, "outra": false} {
-		if ok, err := conferirSenha(tentativa, h); err != nil || ok != quero {
+		if ok, err := conferirSenha(ctx, tentativa, h); err != nil || ok != quero {
 			t.Fatalf("%q: %v %v", tentativa, ok, err)
 		}
 	}
-	if _, err := conferirSenha(senha, "x"); err == nil {
+	if _, err := conferirSenha(ctx, senha, "x"); err == nil {
 		t.Fatal("quero erro")
+	}
+}
+
+const bloqueado = `"codigo":"muitas_tentativas"`
+
+func TestTetoPorIPNoLogin(t *testing.T) {
+	s := Novo(novaMemoria(), false)
+	c := &cliente{t: t, h: httpapi.Rotas(semPing{}, s)}
+	c.pedir("POST", "/cadastro", cadastro("certa@exemplo.invalid"), 201, "")
+	c.cookie = nil
+	for i := range maximoLoginIP {
+		if i == maximoLoginIP-1 {
+			// Acertar no meio não zera o contador do IP.
+			c.pedir("POST", "/login", login("certa@exemplo.invalid", senha), 200, "")
+			c.cookie = nil
+		}
+		c.pedir("POST", "/login", login(fmt.Sprintf("p%d@exemplo.invalid", i), "errada"), 401, "")
+	}
+	c.pedir("POST", "/login", login("mais@exemplo.invalid", "errada"), 429, bloqueado)
+	c.pedir("POST", "/login", login("certa@exemplo.invalid", senha), 429, bloqueado)
+	c.remoto = "198.51.100.7:1000"
+	c.pedir("POST", "/login", login("certa@exemplo.invalid", senha), 200, "")
+}
+
+func TestTetoPorIPNoCadastro(t *testing.T) {
+	c := novoCliente(t, novaMemoria())
+	novo := func(i int) string { return cadastro(fmt.Sprintf("p%d@exemplo.invalid", i)) }
+	for i := range maximoCadastroIP {
+		c.remoto = fmt.Sprintf("[2001:db8:1:2::%x]:1000", i+1)
+		c.pedir("POST", "/cadastro", novo(i), 201, "")
+		c.cookie = nil
+	}
+	c.remoto = "[2001:db8:1:2:ffff::1]:1000"
+	c.pedir("POST", "/cadastro", novo(100), 429, bloqueado)
+	c.remoto = "[2001:db8:1:3::1]:1000"
+	c.pedir("POST", "/cadastro", novo(100), 201, "")
+}
+
+func TestOrigem(t *testing.T) {
+	for remoto, quero := range map[string]string{
+		"192.0.2.1:80":              "192.0.2.1",
+		"[::ffff:192.0.2.1]:80":     "192.0.2.1",
+		"[2001:db8:1:2:3:4:5:6]:80": "2001:db8:1:2::/64",
+		"[fe80::1%en0]:80":          "fe80::/64",
+		"estranho":                  "estranho",
+	} {
+		if got := origem(remoto); got != quero {
+			t.Errorf("origem(%q) = %q, quero %q", remoto, got, quero)
+		}
+	}
+}
+
+func TestFilaDoArgon(t *testing.T) {
+	s := Novo(novaMemoria(), false)
+	c := &cliente{t: t, h: httpapi.Rotas(semPing{}, s)}
+	antes := esperaArgon
+	esperaArgon = time.Millisecond
+	defer func() { esperaArgon = antes }()
+	for range calculosSimultaneos {
+		vagasArgon <- struct{}{}
+	}
+	ocupado := true
+	liberar := func() {
+		if ocupado {
+			ocupado = false
+			for range calculosSimultaneos {
+				<-vagasArgon
+			}
+		}
+	}
+	defer liberar()
+
+	// Mais pedidos que o limite: servidor ocupado não gasta tentativa.
+	for range maximoCadastroIP + 1 {
+		c.pedir("POST", "/cadastro", cadastro("pessoa@exemplo.invalid"), 429, bloqueado)
+		c.pedir("POST", "/login", login("pessoa@exemplo.invalid", senha), 429, bloqueado)
+	}
+	if len(s.limite.falhas) != 0 {
+		t.Fatalf("sobraram %d chaves", len(s.limite.falhas))
+	}
+
+	esperaArgon = time.Minute
+	ctx, cancelar := context.WithCancel(context.Background())
+	cancelar()
+	if err := reservarArgon(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelado: %v", err)
+	}
+	for range filaMaxima {
+		filaArgon <- struct{}{}
+	}
+	err := reservarArgon(context.Background())
+	for range filaMaxima {
+		<-filaArgon
+	}
+	if !errors.Is(err, errOcupado) {
+		t.Fatalf("fila cheia: %v", err)
+	}
+	liberar()
+	c.pedir("POST", "/cadastro", cadastro("pessoa@exemplo.invalid"), 201, "")
+}
+
+func TestContentType(t *testing.T) {
+	h := httpapi.Rotas(semPing{}, Novo(novaMemoria(), false))
+	for _, rota := range []string{"/api/v1/cadastro", "/api/v1/login"} {
+		for _, tipo := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
+			r := httptest.NewRequest("POST", rota, strings.NewReader(cadastro("pessoa@exemplo.invalid")))
+			r.Header.Set("Content-Type", tipo)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != 400 || !strings.Contains(w.Body.String(), `"codigo":"dados_invalidos"`) {
+				t.Fatalf("%s %q = %d %s", rota, tipo, w.Code, w.Body)
+			}
+		}
 	}
 }

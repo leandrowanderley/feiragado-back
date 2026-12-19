@@ -6,8 +6,12 @@ import (
 )
 
 const (
-	maximoFalhas = 5
+	maximoFalhas = 5 // por rota, IP e e-mail
 	janela       = 15 * time.Minute
+
+	// Tetos por IP, com folga para várias pessoas atrás do mesmo NAT de celular.
+	maximoLoginIP    = 20 // falhas
+	maximoCadastroIP = 10 // tentativas, inclusive as que criam conta
 )
 
 // limitador conta falhas por chave, em memória (um processo só).
@@ -37,7 +41,7 @@ func (l *limitador) recentes(chave string, agora time.Time) []time.Time {
 
 // tentar reserva uma falha antes do trabalho, para requisições em paralelo não furarem o limite.
 // Quem não falhou chama devolver ou limpar.
-func (l *limitador) tentar(chave string) bool {
+func (l *limitador) tentar(chave string, maximo int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	agora := l.agora()
@@ -48,7 +52,7 @@ func (l *limitador) tentar(chave string) bool {
 		l.limpeza = agora
 	}
 	ts := l.recentes(chave, agora)
-	if len(ts) >= maximoFalhas {
+	if len(ts) >= maximo {
 		return false
 	}
 	l.falhas[chave] = append(ts, agora)
