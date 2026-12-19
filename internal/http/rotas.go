@@ -1,0 +1,36 @@
+// Package httpapi tem as rotas, os middlewares e o formato das respostas.
+package httpapi
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+)
+
+type Banco interface {
+	Ping(ctx context.Context) error
+}
+
+func Rotas(banco Banco) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/saude", saude(banco))
+	// Sem método no padrão: método errado também cai aqui, no formato do contrato.
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		Falha(w, http.StatusNotFound, "rota_nao_encontrada", "Rota não encontrada.")
+	})
+	return registro(recuperacao(mux))
+}
+
+func saude(banco Banco) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancelar := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancelar()
+		if err := banco.Ping(ctx); err != nil {
+			slog.Warn("banco indisponível", "erro", err)
+			Falha(w, http.StatusServiceUnavailable, "banco_indisponivel", "Serviço indisponível. Tente de novo em instantes.")
+			return
+		}
+		JSON(w, http.StatusOK, map[string]string{"status": "ok", "banco": "ok"})
+	}
+}
