@@ -24,7 +24,7 @@
   "$defs": {
     "texto": { "type": "string", "minLength": 1 },
     "data": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-    "caminho": { "type": "string", "pattern": "^/" },
+    "caminho": { "type": "string", "pattern": "^/([^/\\\\\\s][^\\\\\\s]*)?$" },
     "parametros": { "type": "object", "additionalProperties": { "type": "string" } },
 
     "acao": {
@@ -121,6 +121,7 @@
         "uf": { "type": "string", "pattern": "^[A-Z]{2}$" },
         "capaUrl": { "$ref": "#/$defs/caminho" },
         "proximaData": { "$ref": "#/$defs/data" },
+        "selo": { "const": "Patrocinado" },
         "acao": { "$ref": "#/$defs/acao" }
       }
     },

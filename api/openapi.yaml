@@ -161,9 +161,27 @@ paths:
       operationId: listarTiposAnimal
       summary: Tipos de animal ativos, na ordem de exibição
       security: []
+      parameters:
+        - name: pagina
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: porPagina
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
         "200":
-          description: Lista completa em uma página
+          description: Uma página da lista
           content:
             application/json:
               schema:
@@ -183,6 +201,9 @@ paths:
         O formato completo das seções e ações está em sdui/esquema-v1.json, e há um exemplo por tela em sdui/exemplos.
         No M1 existe só a tela home. Parâmetros extras da tela vão na query.
         Componente mais novo que X-Esquema-Versao não é enviado.
+        Telefone só vai para quem tem sessão válida (ação abrir_whatsapp). Para visitante, o servidor manda a ação entrar, sem número.
+        A resposta vai sempre com Cache-Control no-store. O cache de tela do app (para abrir sem rede) não guarda ações com telefone
+        e é apagado ao sair, ao excluir a conta e quando a sessão deixa de valer.
       security:
         - sessao: []
         - {}
@@ -211,6 +232,11 @@ paths:
       responses:
         "200":
           description: Tela
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
           content:
             application/json:
               schema:
