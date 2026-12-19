@@ -1,0 +1,432 @@
+openapi: 3.1.0
+info:
+  title: Feira Gado API
+  version: 1.0.0
+  description: |
+    Contrato do app Feira Gado. Erros sempre no formato { "erro": { "codigo", "mensagem" } }.
+    Datas em ISO 8601, dinheiro em centavos. Os exemplos são fictícios.
+  license:
+    name: Proprietário
+    identifier: LicenseRef-Proprietario
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Back local
+  - url: http://localhost:3001/api/v1
+    description: Mock local
+tags:
+  - name: sistema
+  - name: conta
+  - name: catalogo
+  - name: telas
+paths:
+  /saude:
+    get:
+      tags: [sistema]
+      operationId: saude
+      summary: Estado do serviço e do banco
+      security: []
+      responses:
+        "200":
+          description: Serviço no ar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Saude"
+              example: { status: ok, banco: ok }
+        "503":
+          description: Banco indisponível (codigo banco_indisponivel)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+  /cadastro:
+    post:
+      tags: [conta]
+      operationId: cadastrar
+      summary: Cria a conta e abre a sessão
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Cadastro"
+            example: { nome: "Pessoa Exemplo (fictícia)", email: pessoa@exemplo.invalid, senha: senha-ficticia-123 }
+      responses:
+        "201":
+          description: Conta criada
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/CookieSessao"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usuario"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "409":
+          description: E-mail já cadastrado (codigo email_em_uso)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+              example:
+                erro: { codigo: email_em_uso, mensagem: Este e-mail já tem cadastro. }
+        "429":
+          $ref: "#/components/responses/MuitasTentativas"
+  /login:
+    post:
+      tags: [conta]
+      operationId: entrar
+      summary: Entra com e-mail e senha
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Login"
+            example: { email: pessoa@exemplo.invalid, senha: senha-ficticia-123 }
+      responses:
+        "200":
+          description: Sessão aberta
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/CookieSessao"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usuario"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "401":
+          description: E-mail ou senha errados (codigo credenciais_invalidas)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+              example:
+                erro: { codigo: credenciais_invalidas, mensagem: E-mail ou senha incorretos. }
+        "429":
+          $ref: "#/components/responses/MuitasTentativas"
+  /logout:
+    post:
+      tags: [conta]
+      operationId: sair
+      summary: Apaga a sessão atual e expira o cookie
+      description: Responde 204 mesmo sem sessão.
+      security:
+        - sessao: []
+        - {}
+      responses:
+        "204":
+          description: Saiu
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/CookieSessao"
+  /eu:
+    get:
+      tags: [conta]
+      operationId: sessaoAtual
+      summary: Usuário da sessão
+      security:
+        - sessao: []
+      responses:
+        "200":
+          description: Usuário logado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usuario"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+    delete:
+      tags: [conta]
+      operationId: excluirConta
+      summary: Exclui a conta e os dados do usuário
+      description: O app pede confirmação antes de chamar. Não há como desfazer.
+      security:
+        - sessao: []
+      responses:
+        "204":
+          description: Conta excluída
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/CookieSessao"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+  /tipos-animal:
+    get:
+      tags: [catalogo]
+      operationId: listarTiposAnimal
+      summary: Tipos de animal ativos, na ordem de exibição
+      security: []
+      parameters:
+        - name: pagina
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: porPagina
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "200":
+          description: Uma página da lista
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaTiposAnimal"
+              example:
+                itens:
+                  - { id: 00000000-0000-4000-8000-000000000001, slug: bovino, nome: Bovino, icone: bovino }
+                total: 1
+                pagina: 1
+                porPagina: 20
+  /telas/{tela}:
+    get:
+      tags: [telas]
+      operationId: obterTela
+      summary: Tela montada pelo servidor (SDUI)
+      description: |
+        O formato completo das seções e ações está em sdui/esquema-v1.json, e há um exemplo por tela em sdui/exemplos.
+        No M1 existe só a tela home. Parâmetros extras da tela vão na query.
+        Componente mais novo que X-Esquema-Versao não é enviado.
+        Telefone só vai para quem tem sessão válida (ação abrir_whatsapp). Para visitante, o servidor manda a ação entrar, sem número.
+        A resposta vai sempre com Cache-Control no-store. O cache de tela do app (para abrir sem rede) não guarda ações com telefone
+        e é apagado ao sair, ao excluir a conta e quando a sessão deixa de valer.
+      security:
+        - sessao: []
+        - {}
+      parameters:
+        - name: tela
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z_]+$"
+          example: home
+        - name: X-App-Versao
+          in: header
+          required: false
+          schema:
+            type: string
+          example: 1.0.0
+        - name: X-Esquema-Versao
+          in: header
+          required: false
+          description: Versão de esquema que o app entende. Sem o cabeçalho, vale 1.
+          schema:
+            type: integer
+            minimum: 0
+          example: 1
+      responses:
+        "200":
+          description: Tela
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RespostaTela"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "404":
+          description: Tela não existe (codigo tela_nao_encontrada)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+              example:
+                erro: { codigo: tela_nao_encontrada, mensagem: Tela não encontrada. }
+components:
+  securitySchemes:
+    sessao:
+      type: apiKey
+      in: cookie
+      name: feiragado_sessao
+  headers:
+    CookieSessao:
+      description: Cookie feiragado_sessao, HttpOnly, SameSite=Lax, Path=/, 30 dias, Secure fora do ambiente local. Na saída vem expirado.
+      schema:
+        type: string
+  responses:
+    DadosInvalidos:
+      description: Corpo ou parâmetro inválido (codigo dados_invalidos)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Erro"
+          example:
+            erro: { codigo: dados_invalidos, mensagem: A senha precisa ter pelo menos 8 caracteres. }
+    NaoAutenticado:
+      description: Sem sessão válida (codigo nao_autenticado)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Erro"
+          example:
+            erro: { codigo: nao_autenticado, mensagem: Entre para continuar. }
+    MuitasTentativas:
+      description: Limite de tentativas (codigo muitas_tentativas)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Erro"
+          example:
+            erro: { codigo: muitas_tentativas, mensagem: Muitas tentativas. Espere um pouco e tente de novo. }
+  schemas:
+    Erro:
+      type: object
+      required: [erro]
+      properties:
+        erro:
+          type: object
+          required: [codigo, mensagem]
+          properties:
+            codigo:
+              type: string
+              description: Código estável em snake_case. Rota inexistente usa rota_nao_encontrada e falha do servidor usa erro_interno.
+            mensagem:
+              type: string
+              description: Texto em português para mostrar na tela
+    Saude:
+      type: object
+      required: [status, banco]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        banco:
+          type: string
+          enum: [ok]
+    Cadastro:
+      type: object
+      required: [nome, email, senha]
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 120
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: O servidor guarda em minúsculas
+        senha:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+    Login:
+      type: object
+      required: [email, senha]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        senha:
+          type: string
+          format: password
+          maxLength: 128
+    Usuario:
+      type: object
+      required: [id, nome, email, papel, donoDeFeira]
+      properties:
+        id:
+          type: string
+          format: uuid
+        nome:
+          type: string
+        email:
+          type: string
+          format: email
+        papel:
+          type: string
+          enum: [usuario, admin]
+        donoDeFeira:
+          type: boolean
+          description: Pode criar e gerir feira própria
+      example:
+        id: 00000000-0000-4000-8000-000000000010
+        nome: Pessoa Exemplo (fictícia)
+        email: pessoa@exemplo.invalid
+        papel: usuario
+        donoDeFeira: false
+    TipoAnimal:
+      type: object
+      required: [id, slug, nome]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        nome:
+          type: string
+        icone:
+          type: [string, "null"]
+          description: Nome de ícone que o app conhece. Desconhecido ou nulo usa o ícone genérico.
+    ListaTiposAnimal:
+      type: object
+      required: [itens, total, pagina, porPagina]
+      properties:
+        itens:
+          type: array
+          items:
+            $ref: "#/components/schemas/TipoAnimal"
+        total:
+          type: integer
+        pagina:
+          type: integer
+        porPagina:
+          type: integer
+    RespostaTela:
+      type: object
+      required: [versaoEsquema, tela]
+      properties:
+        versaoEsquema:
+          type: integer
+        tela:
+          type: object
+          required: [id, titulo, secoes]
+          properties:
+            id:
+              type: string
+            titulo:
+              type: string
+            secoes:
+              type: array
+              items:
+                $ref: "#/components/schemas/Secao"
+        cacheAte:
+          type: string
+          format: date-time
+    Secao:
+      type: object
+      description: Propositalmente aberto, para o app ignorar o que não conhece. Regras em sdui/esquema-v1.json.
+      required: [id, tipo, dados]
+      properties:
+        id:
+          type: string
+        tipo:
+          type: string
+        dados:
+          type: object
+          additionalProperties: true
+        acao:
+          type: object
+          additionalProperties: true

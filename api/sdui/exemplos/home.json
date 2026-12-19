@@ -1,0 +1,47 @@
+{
+  "versaoEsquema": 1,
+  "tela": {
+    "id": "home",
+    "titulo": "Início",
+    "secoes": [
+      {
+        "id": "busca",
+        "tipo": "busca_topo",
+        "dados": { "placeholder": "Buscar boi, cidade, feira" },
+        "acao": { "tipo": "abrir_busca" }
+      },
+      {
+        "id": "tipos",
+        "tipo": "faixa_tipos_animal",
+        "dados": {
+          "itens": [
+            {
+              "slug": "bovino",
+              "nome": "Bovino",
+              "icone": "bovino",
+              "acao": { "tipo": "abrir_busca", "parametros": { "tipoAnimal": "bovino" } }
+            }
+          ]
+        }
+      },
+      {
+        "id": "dica",
+        "tipo": "dica_seguranca",
+        "dados": {
+          "titulo": "Negocie com segurança",
+          "texto": "Veja os animais e os documentos antes de pagar."
+        }
+      },
+      {
+        "id": "sem-feiras",
+        "tipo": "vazio",
+        "dados": {
+          "titulo": "Ainda não há feiras",
+          "texto": "Volte em breve para ver as próximas feiras."
+        },
+        "acao": { "tipo": "recarregar" }
+      }
+    ]
+  },
+  "cacheAte": "2026-12-21T12:00:00-03:00"
+}
