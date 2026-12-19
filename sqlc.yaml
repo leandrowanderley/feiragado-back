@@ -1,0 +1,16 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: ../feiragado-db/migrations
+    queries: internal/auth/consultas.sql
+    gen:
+      go:
+        package: auth
+        out: internal/auth
+        sql_package: pgx/v5
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        omit_unused_structs: true
+        overrides:
+          - db_type: uuid
+            go_type: string

@@ -33,7 +33,7 @@ func Carregar(env func(string) string) (Config, error) {
 	if p, err := strconv.Atoi(c.Porta); err != nil || p < 1 || p > 65535 {
 		return Config{}, errors.New("PORTA inválida: use um número de 1 a 65535")
 	}
-	seguro, err := strconv.ParseBool(ou("COOKIE_SEGURO", "false"))
+	seguro, err := strconv.ParseBool(ou("COOKIE_SEGURO", strconv.FormatBool(c.Ambiente != "dev")))
 	if err != nil {
 		return Config{}, errors.New("COOKIE_SEGURO inválido: use true ou false")
 	}

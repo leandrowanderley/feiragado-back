@@ -34,3 +34,16 @@ func TestCarregarPadroes(t *testing.T) {
 		t.Fatalf("padrões inesperados: porta %s, ambiente %s, cookie %v", c.Porta, c.Ambiente, c.CookieSeguro)
 	}
 }
+
+func TestCarregarCookieSeguroPorAmbiente(t *testing.T) {
+	casos := []struct {
+		ambiente, cookie string
+		quero            bool
+	}{{"", "", false}, {"dev", "true", true}, {"prod", "", true}, {"outro", "", true}, {"prod", "false", false}}
+	for _, caso := range casos {
+		c, err := Carregar(ambiente(map[string]string{"DATABASE_URL": "postgres://x", "AMBIENTE": caso.ambiente, "COOKIE_SEGURO": caso.cookie}))
+		if err != nil || c.CookieSeguro != caso.quero {
+			t.Errorf("%+v: cookie %v, erro %v", caso, c.CookieSeguro, err)
+		}
+	}
+}

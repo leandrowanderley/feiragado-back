@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/leandrowanderley/feiragado-back/internal/auth"
 	"github.com/leandrowanderley/feiragado-back/internal/banco"
 	"github.com/leandrowanderley/feiragado-back/internal/config"
 	httpapi "github.com/leandrowanderley/feiragado-back/internal/http"
@@ -39,7 +40,7 @@ func rodar() error {
 
 	servidor := &http.Server{
 		Addr:              ":" + cfg.Porta,
-		Handler:           httpapi.Rotas(bd),
+		Handler:           httpapi.Rotas(bd, auth.Novo(auth.NovoRepo(bd), cfg.CookieSeguro)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

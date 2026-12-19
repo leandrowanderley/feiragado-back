@@ -12,14 +12,22 @@ type Banco interface {
 	Ping(ctx context.Context) error
 }
 
-func Rotas(banco Banco) http.Handler {
+// Modulo registra as rotas de um domínio.
+type Modulo interface {
+	Registrar(mux *http.ServeMux)
+}
+
+func Rotas(banco Banco, auth Autenticador, modulos ...Modulo) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/saude", saude(banco))
+	for _, m := range append([]Modulo{auth}, modulos...) {
+		m.Registrar(mux)
+	}
 	// Sem método no padrão: método errado também cai aqui, no formato do contrato.
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		Falha(w, http.StatusNotFound, "rota_nao_encontrada", "Rota não encontrada.")
 	})
-	return registro(recuperacao(mux))
+	return registro(recuperacao(sessao(auth, mux)))
 }
 
 func saude(banco Banco) http.HandlerFunc {
