@@ -7,4 +7,8 @@ API do Feira Gado em Go: REST em /api/v1 e telas SDUI em /api/v1/telas. Contrato
 2. make dev (porta 8080). Saúde: curl http://localhost:8080/api/v1/saude
 
 ## Comandos
-make dev, make build, make test, make lint, make sqlc. Layout em ../docs/arquitetura.md.
+make dev, make build, make test, make lint. Layout em ../docs/arquitetura.md.
+
+O teste de Tx contra Postgres real usa TEST_DATABASE_URL ou DATABASE_URL e é pulado sem elas.
+
+Imagem: docker build -t feiragado-back .
