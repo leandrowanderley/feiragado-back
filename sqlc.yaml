@@ -28,3 +28,17 @@ sql:
         overrides:
           - db_type: uuid
             go_type: string
+  - engine: postgresql
+    schema: ../feiragado-db/migrations
+    queries: internal/feiras/consultas.sql
+    gen:
+      go:
+        package: feiras
+        out: internal/feiras
+        sql_package: pgx/v5
+        output_db_file_name: sqlc_db.go
+        output_models_file_name: sqlc_models.go
+        omit_unused_structs: true
+        overrides:
+          - db_type: uuid
+            go_type: string

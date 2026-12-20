@@ -11,6 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const contarCidades = `-- name: ContarCidades :one
+select count(*) from app.cidades c join app.ufs_ativas a on a.uf = c.uf
+where $1::text = '' or c.uf::text = $1::text
+`
+
+func (q *Queries) ContarCidades(ctx context.Context, uf string) (int64, error) {
+	row := q.db.QueryRow(ctx, contarCidades, uf)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const contarTiposAtivos = `-- name: ContarTiposAtivos :one
 select count(*) from app.tipos_animal where ativo
 `
@@ -20,6 +32,46 @@ func (q *Queries) ContarTiposAtivos(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const paginaCidades = `-- name: PaginaCidades :many
+select c.codigo_ibge, c.nome, c.uf::text as uf
+from app.cidades c join app.ufs_ativas a on a.uf = c.uf
+where $1::text = '' or c.uf::text = $1::text
+order by c.nome, c.codigo_ibge
+limit $3::bigint offset $2::bigint
+`
+
+type PaginaCidadesParams struct {
+	Uf     string
+	Pular  int64
+	Limite int64
+}
+
+type PaginaCidadesRow struct {
+	CodigoIbge int32
+	Nome       string
+	Uf         string
+}
+
+func (q *Queries) PaginaCidades(ctx context.Context, arg PaginaCidadesParams) ([]PaginaCidadesRow, error) {
+	rows, err := q.db.Query(ctx, paginaCidades, arg.Uf, arg.Pular, arg.Limite)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PaginaCidadesRow
+	for rows.Next() {
+		var i PaginaCidadesRow
+		if err := rows.Scan(&i.CodigoIbge, &i.Nome, &i.Uf); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const paginaTiposAtivos = `-- name: PaginaTiposAtivos :many

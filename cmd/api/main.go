@@ -11,10 +11,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/leandrowanderley/feiragado-back/internal/armazenamento"
 	"github.com/leandrowanderley/feiragado-back/internal/auth"
 	"github.com/leandrowanderley/feiragado-back/internal/banco"
 	"github.com/leandrowanderley/feiragado-back/internal/catalogo"
 	"github.com/leandrowanderley/feiragado-back/internal/config"
+	"github.com/leandrowanderley/feiragado-back/internal/feiras"
 	httpapi "github.com/leandrowanderley/feiragado-back/internal/http"
 	"github.com/leandrowanderley/feiragado-back/internal/telas"
 )
@@ -44,7 +46,8 @@ func rodar() error {
 	servidor := &http.Server{
 		Addr: ":" + cfg.Porta,
 		Handler: httpapi.Rotas(bd, auth.Novo(auth.NovoRepo(bd), cfg.CookieSeguro),
-			catalogo.Novo(tipos), telas.Novo(tipos)),
+			catalogo.Novo(tipos), telas.Novo(tipos),
+			feiras.Novo(bd, armazenamento.NovoDisco(cfg.PastaFotos))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

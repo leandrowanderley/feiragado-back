@@ -14,6 +14,7 @@ import (
 
 	"github.com/leandrowanderley/feiragado-back/internal/banco"
 	httpapi "github.com/leandrowanderley/feiragado-back/internal/http"
+	"github.com/leandrowanderley/feiragado-back/internal/limite"
 )
 
 const senha = "senha-ficticia-123"
@@ -219,7 +220,7 @@ func TestMuitasTentativas(t *testing.T) {
 	m := novaMemoria()
 	s := Novo(m, false)
 	agora := time.Now()
-	s.limite.agora = func() time.Time { return agora }
+	s.limite.Agora = func() time.Time { return agora }
 	c := &cliente{t: t, h: httpapi.Rotas(semPing{}, s)}
 	const email = "pessoa@exemplo.invalid"
 	const bloqueio = `"codigo":"muitas_tentativas"`
@@ -242,7 +243,7 @@ func TestMuitasTentativas(t *testing.T) {
 	c.pedir("POST", "/login", login(strings.ToUpper(email), senha), 429, bloqueio)
 	c.pedir("POST", "/login", login("outra@exemplo.invalid", "errada"), 401, "")
 
-	agora = agora.Add(janela)
+	agora = agora.Add(limite.Janela)
 	c.pedir("POST", "/login", login(email, senha), 200, "")
 }
 
@@ -325,7 +326,7 @@ func TestOrigem(t *testing.T) {
 		"[fe80::1%en0]:80":          "fe80::/64",
 		"estranho":                  "estranho",
 	} {
-		if got := origem(remoto); got != quero {
+		if got := limite.Origem(remoto); got != quero {
 			t.Errorf("origem(%q) = %q, quero %q", remoto, got, quero)
 		}
 	}
@@ -356,8 +357,8 @@ func TestFilaDoArgon(t *testing.T) {
 		c.pedir("POST", "/cadastro", cadastro("pessoa@exemplo.invalid"), 429, bloqueado)
 		c.pedir("POST", "/login", login("pessoa@exemplo.invalid", senha), 429, bloqueado)
 	}
-	if len(s.limite.falhas) != 0 {
-		t.Fatalf("sobraram %d chaves", len(s.limite.falhas))
+	if s.limite.Chaves() != 0 {
+		t.Fatalf("sobraram %d chaves", s.limite.Chaves())
 	}
 
 	esperaArgon = time.Minute

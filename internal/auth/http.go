@@ -7,13 +7,13 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"net/netip"
 	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	httpapi "github.com/leandrowanderley/feiragado-back/internal/http"
+	"github.com/leandrowanderley/feiragado-back/internal/limite"
 )
 
 const corpoMaximo = 8 << 10
@@ -124,32 +124,17 @@ func validarSenha(w http.ResponseWriter, v *string, minimo int) (string, bool) {
 	return "", false
 }
 
-// origem é o IP da conexão; IPv6 conta por /64, que costuma ser de um assinante só.
-// Atrás de proxy (VPS) será preciso ler o IP repassado por ele.
-func origem(remoto string) string {
-	ap, err := netip.ParseAddrPort(remoto)
-	if err != nil {
-		return remoto
-	}
-	ip := ap.Addr().Unmap().WithZone("")
-	if ip.Is4() {
-		return ip.String()
-	}
-	rede, _ := ip.Prefix(64)
-	return rede.String()
-}
-
 // tentativa é a reserva nos dois limites: o do IP e o do IP com o e-mail.
 type tentativa struct{ ip, email string }
 
 func (s *Servico) reservar(rota string, maximoIP int, r *http.Request, email string) (tentativa, bool) {
-	ip := rota + " " + origem(r.RemoteAddr)
+	ip := rota + " " + limite.Origem(r.RemoteAddr)
 	t := tentativa{ip: ip, email: ip + " " + email}
-	if !s.limite.tentar(t.ip, maximoIP) {
+	if !s.limite.Tentar(t.ip, maximoIP) {
 		return t, false
 	}
-	if !s.limite.tentar(t.email, maximoFalhas) {
-		s.limite.devolver(t.ip)
+	if !s.limite.Tentar(t.email, maximoFalhas) {
+		s.limite.Devolver(t.ip)
 		return t, false
 	}
 	return t, true
@@ -158,8 +143,8 @@ func (s *Servico) reservar(rota string, maximoIP int, r *http.Request, email str
 // desistir trata falha que não é do cliente. Quem cancela o pedido não recupera a tentativa.
 func (s *Servico) desistir(w http.ResponseWriter, r *http.Request, t tentativa, acao string, err error) {
 	if r.Context().Err() == nil {
-		s.limite.devolver(t.ip)
-		s.limite.devolver(t.email)
+		s.limite.Devolver(t.ip)
+		s.limite.Devolver(t.email)
 	}
 	if errors.Is(err, errOcupado) {
 		muitasTentativas(w)
@@ -226,7 +211,7 @@ func (s *Servico) rotaCadastro(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// No IP o sucesso continua contando.
-	s.limite.devolver(t.email)
+	s.limite.Devolver(t.email)
 	s.abrir(w, http.StatusCreated, c, token)
 }
 
@@ -258,8 +243,8 @@ func (s *Servico) rotaLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Login certo zera o e-mail, mas no IP só não conta.
-	s.limite.devolver(t.ip)
-	s.limite.limpar(t.email)
+	s.limite.Devolver(t.ip)
+	s.limite.Limpar(t.email)
 	s.abrir(w, http.StatusOK, c, token)
 }
 
