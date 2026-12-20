@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -27,7 +28,18 @@ func Rotas(banco Banco, auth Autenticador, modulos ...Modulo) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		Falha(w, http.StatusNotFound, "rota_nao_encontrada", "Rota não encontrada.")
 	})
-	return registro(recuperacao(sessao(auth, mux)))
+	return registro(recuperacao(sessao(auth, semPontos(mux))))
+}
+
+// semPontos evita que o mux redirecione caminho de foto com "..": a resposta é 404.
+func semPontos(prox http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/fotos/") && strings.Contains(r.URL.Path, "..") {
+			Falha(w, http.StatusNotFound, "foto_nao_encontrada", "Foto não encontrada.")
+			return
+		}
+		prox.ServeHTTP(w, r)
+	})
 }
 
 func saude(banco Banco) http.HandlerFunc {
