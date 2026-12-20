@@ -75,6 +75,22 @@ func (q *Queries) BuscarData(ctx context.Context, arg BuscarDataParams) (BuscarD
 	return i, err
 }
 
+const buscarUsuario = `-- name: BuscarUsuario :one
+select u.id::text as id, u.nome::text as nome from app.buscar_usuario($1) as u(id, nome)
+`
+
+type BuscarUsuarioRow struct {
+	ID   string
+	Nome string
+}
+
+func (q *Queries) BuscarUsuario(ctx context.Context, termo string) (BuscarUsuarioRow, error) {
+	row := q.db.QueryRow(ctx, buscarUsuario, termo)
+	var i BuscarUsuarioRow
+	err := row.Scan(&i.ID, &i.Nome)
+	return i, err
+}
+
 const capaDaFeira = `-- name: CapaDaFeira :one
 select capa_caminho from app.feiras where id = $1 for update
 `
@@ -125,6 +141,42 @@ func (q *Queries) CodigoValido(ctx context.Context, codigoHash []byte) (bool, er
 	var valido bool
 	err := row.Scan(&valido)
 	return valido, err
+}
+
+const configurarGerente = `-- name: ConfigurarGerente :one
+update app.feira_gerentes g set pode_editar_feira = $1, pode_datas = $2,
+  pode_convidar = $3, pode_remover = $4, pode_ver_lotes = $5,
+  pode_bloquear_lotes = $6
+from app.perfis p
+where g.feira_id = $7 and g.usuario_id = $8 and p.usuario_id = g.usuario_id
+returning p.nome
+`
+
+type ConfigurarGerenteParams struct {
+	EditarFeira   bool
+	Datas         bool
+	Convidar      bool
+	Remover       bool
+	VerLotes      bool
+	BloquearLotes bool
+	FeiraID       string
+	UsuarioID     string
+}
+
+func (q *Queries) ConfigurarGerente(ctx context.Context, arg ConfigurarGerenteParams) (string, error) {
+	row := q.db.QueryRow(ctx, configurarGerente,
+		arg.EditarFeira,
+		arg.Datas,
+		arg.Convidar,
+		arg.Remover,
+		arg.VerLotes,
+		arg.BloquearLotes,
+		arg.FeiraID,
+		arg.UsuarioID,
+	)
+	var nome string
+	err := row.Scan(&nome)
+	return nome, err
 }
 
 const datasFuturas = `-- name: DatasFuturas :many
@@ -246,12 +298,65 @@ func (q *Queries) Eu(ctx context.Context) (EuRow, error) {
 	return i, err
 }
 
+const feiraPublica = `-- name: FeiraPublica :one
+select f.id, f.nome, c.nome as cidade, f.uf::text as uf, f.capa_caminho, f.endereco,
+  to_char(f.horario_abertura, 'HH24:MI')::text as horario_abertura, f.descricao, f.como_chegar, f.estrutura,
+  f.regras_taxas, f.documentos_exigidos
+from app.feiras f
+join app.cidades c on c.codigo_ibge = f.cidade_id
+where f.id = $1 and f.status = 'ativa'
+`
+
+type FeiraPublicaRow struct {
+	ID                 string
+	Nome               string
+	Cidade             string
+	Uf                 string
+	CapaCaminho        string
+	Endereco           string
+	HorarioAbertura    string
+	Descricao          pgtype.Text
+	ComoChegar         pgtype.Text
+	Estrutura          pgtype.Text
+	RegrasTaxas        pgtype.Text
+	DocumentosExigidos pgtype.Text
+}
+
+func (q *Queries) FeiraPublica(ctx context.Context, id string) (FeiraPublicaRow, error) {
+	row := q.db.QueryRow(ctx, feiraPublica, id)
+	var i FeiraPublicaRow
+	err := row.Scan(
+		&i.ID,
+		&i.Nome,
+		&i.Cidade,
+		&i.Uf,
+		&i.CapaCaminho,
+		&i.Endereco,
+		&i.HorarioAbertura,
+		&i.Descricao,
+		&i.ComoChegar,
+		&i.Estrutura,
+		&i.RegrasTaxas,
+		&i.DocumentosExigidos,
+	)
+	return i, err
+}
+
 const gerarDatas = `-- name: GerarDatas :exec
 select app.gerar_datas($1)
 `
 
 func (q *Queries) GerarDatas(ctx context.Context, feiraID string) error {
 	_, err := q.db.Exec(ctx, gerarDatas, feiraID)
+	return err
+}
+
+const gerarDatasDasAtivas = `-- name: GerarDatasDasAtivas :exec
+select app.gerar_datas(f.id) from app.feiras f where f.status = 'ativa' and f.dia_semana is not null
+`
+
+func (q *Queries) GerarDatasDasAtivas(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, gerarDatasDasAtivas)
 	return err
 }
 
@@ -469,6 +574,69 @@ func (q *Queries) InserirFeira(ctx context.Context, arg InserirFeiraParams) erro
 	return err
 }
 
+const inserirGerente = `-- name: InserirGerente :exec
+insert into app.feira_gerentes (feira_id, usuario_id) values ($1, $2)
+`
+
+type InserirGerenteParams struct {
+	FeiraID   string
+	UsuarioID string
+}
+
+func (q *Queries) InserirGerente(ctx context.Context, arg InserirGerenteParams) error {
+	_, err := q.db.Exec(ctx, inserirGerente, arg.FeiraID, arg.UsuarioID)
+	return err
+}
+
+const listarGerentes = `-- name: ListarGerentes :many
+select g.usuario_id, p.nome, g.pode_editar_feira, g.pode_datas, g.pode_convidar, g.pode_remover,
+  g.pode_ver_lotes, g.pode_bloquear_lotes
+from app.feira_gerentes g
+join app.perfis p on p.usuario_id = g.usuario_id
+where g.feira_id = $1
+order by p.nome, g.usuario_id
+`
+
+type ListarGerentesRow struct {
+	UsuarioID         string
+	Nome              string
+	PodeEditarFeira   bool
+	PodeDatas         bool
+	PodeConvidar      bool
+	PodeRemover       bool
+	PodeVerLotes      bool
+	PodeBloquearLotes bool
+}
+
+func (q *Queries) ListarGerentes(ctx context.Context, feiraID string) ([]ListarGerentesRow, error) {
+	rows, err := q.db.Query(ctx, listarGerentes, feiraID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListarGerentesRow
+	for rows.Next() {
+		var i ListarGerentesRow
+		if err := rows.Scan(
+			&i.UsuarioID,
+			&i.Nome,
+			&i.PodeEditarFeira,
+			&i.PodeDatas,
+			&i.PodeConvidar,
+			&i.PodeRemover,
+			&i.PodeVerLotes,
+			&i.PodeBloquearLotes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mudarData = `-- name: MudarData :one
 update app.feira_datas set status = $1, motivo_cancelamento = $2
 where id = $3
@@ -500,6 +668,131 @@ func (q *Queries) MudarData(ctx context.Context, arg MudarDataParams) (MudarData
 		&i.MotivoCancelamento,
 	)
 	return i, err
+}
+
+const papelNaFeira = `-- name: PapelNaFeira :one
+select app.eh_gestor($1)::boolean as gestor, app.eh_dono($1)::boolean as dono,
+  coalesce(app.usuario_id()::text, '')::text as eu
+`
+
+type PapelNaFeiraRow struct {
+	Gestor bool
+	Dono   bool
+	Eu     string
+}
+
+func (q *Queries) PapelNaFeira(ctx context.Context, feiraID string) (PapelNaFeiraRow, error) {
+	row := q.db.QueryRow(ctx, papelNaFeira, feiraID)
+	var i PapelNaFeiraRow
+	err := row.Scan(&i.Gestor, &i.Dono, &i.Eu)
+	return i, err
+}
+
+const prateleira = `-- name: Prateleira :many
+select f.id, f.nome, c.nome as cidade, f.uf::text as uf, f.capa_caminho,
+  coalesce(p.data::text, '')::text as proxima_data
+from app.feiras f
+join app.cidades c on c.codigo_ibge = f.cidade_id
+left join lateral (select min(d.data) as data from app.feira_datas d
+  where d.feira_id = f.id and d.status = 'agendada' and d.data >= app.hoje()) p on true
+where f.status = 'ativa'
+order by p.data nulls last, f.nome, f.id
+limit 20
+`
+
+type PrateleiraRow struct {
+	ID          string
+	Nome        string
+	Cidade      string
+	Uf          string
+	CapaCaminho string
+	ProximaData string
+}
+
+func (q *Queries) Prateleira(ctx context.Context) ([]PrateleiraRow, error) {
+	rows, err := q.db.Query(ctx, prateleira)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PrateleiraRow
+	for rows.Next() {
+		var i PrateleiraRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Nome,
+			&i.Cidade,
+			&i.Uf,
+			&i.CapaCaminho,
+			&i.ProximaData,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const proximasDatas = `-- name: ProximasDatas :many
+select data::text as data, (status = 'cancelada')::boolean as cancelada, motivo_cancelamento
+from app.feira_datas where feira_id = $1 and data >= app.hoje()
+order by data
+limit 4
+`
+
+type ProximasDatasRow struct {
+	Data               string
+	Cancelada          bool
+	MotivoCancelamento pgtype.Text
+}
+
+func (q *Queries) ProximasDatas(ctx context.Context, feiraID string) ([]ProximasDatasRow, error) {
+	rows, err := q.db.Query(ctx, proximasDatas, feiraID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProximasDatasRow
+	for rows.Next() {
+		var i ProximasDatasRow
+		if err := rows.Scan(&i.Data, &i.Cancelada, &i.MotivoCancelamento); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const registrarAcesso = `-- name: RegistrarAcesso :exec
+select app.registrar_evento('acesso_feira', $1, null)
+`
+
+func (q *Queries) RegistrarAcesso(ctx context.Context, feiraID string) error {
+	_, err := q.db.Exec(ctx, registrarAcesso, feiraID)
+	return err
+}
+
+const removerGerente = `-- name: RemoverGerente :execrows
+delete from app.feira_gerentes where feira_id = $1 and usuario_id = $2
+`
+
+type RemoverGerenteParams struct {
+	FeiraID   string
+	UsuarioID string
+}
+
+func (q *Queries) RemoverGerente(ctx context.Context, arg RemoverGerenteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removerGerente, arg.FeiraID, arg.UsuarioID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const resgatarCodigo = `-- name: ResgatarCodigo :one

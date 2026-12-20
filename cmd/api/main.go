@@ -46,7 +46,7 @@ func rodar() error {
 	servidor := &http.Server{
 		Addr: ":" + cfg.Porta,
 		Handler: httpapi.Rotas(bd, auth.Novo(auth.NovoRepo(bd), cfg.CookieSeguro),
-			catalogo.Novo(tipos), telas.Novo(tipos),
+			catalogo.Novo(tipos), telas.Novo(tipos, feiras.NovoRepo(bd)),
 			feiras.Novo(bd, armazenamento.NovoDisco(cfg.PastaFotos))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

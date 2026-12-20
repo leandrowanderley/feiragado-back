@@ -1,6 +1,9 @@
 package telas
 
-import "github.com/leandrowanderley/feiragado-back/internal/catalogo"
+import (
+	"github.com/leandrowanderley/feiragado-back/internal/catalogo"
+	"github.com/leandrowanderley/feiragado-back/internal/feiras"
+)
 
 type textos struct {
 	Titulo string `json:"titulo"`
@@ -14,8 +17,17 @@ type itemTipo struct {
 	Acao  acao   `json:"acao"`
 }
 
-// montarHome ainda não lista feiras: elas não existem no banco.
-func montarHome(tipos []catalogo.Tipo) tela {
+type itemFeira struct {
+	FeiraID     string `json:"feiraId"`
+	Nome        string `json:"nome"`
+	Cidade      string `json:"cidade"`
+	UF          string `json:"uf"`
+	CapaURL     string `json:"capaUrl"`
+	ProximaData string `json:"proximaData,omitempty"`
+	Acao        acao   `json:"acao"`
+}
+
+func montarHome(tipos []catalogo.Tipo, vitrine []feiras.Vitrine) tela {
 	itens := []itemTipo{}
 	for _, t := range tipos {
 		item := itemTipo{Slug: t.Slug, Nome: t.Nome,
@@ -25,15 +37,26 @@ func montarHome(tipos []catalogo.Tipo) tela {
 		}
 		itens = append(itens, item)
 	}
-	return tela{ID: "home", Titulo: "Início", Secoes: []secao{
+	secoes := []secao{
 		{ID: "busca", Tipo: "busca_topo",
 			Dados: map[string]string{"placeholder": "Buscar boi, cidade, feira"},
 			Acao:  &acao{Tipo: "abrir_busca"}},
 		{ID: "tipos", Tipo: "faixa_tipos_animal", Dados: map[string]any{"itens": itens}},
-		{ID: "dica", Tipo: "dica_seguranca",
-			Dados: textos{"Negocie com segurança", "Veja os animais e os documentos antes de pagar."}},
-		{ID: "sem-feiras", Tipo: "vazio",
+	}
+	dica := secao{ID: "dica", Tipo: "dica_seguranca",
+		Dados: textos{"Negocie com segurança", "Veja os animais e os documentos antes de pagar."}}
+	if len(vitrine) == 0 {
+		secoes = append(secoes, dica, secao{ID: "sem-feiras", Tipo: "vazio",
 			Dados: textos{"Ainda não há feiras", "Volte em breve para ver as próximas feiras."},
-			Acao:  &acao{Tipo: "recarregar"}},
-	}}
+			Acao:  &acao{Tipo: "recarregar"}})
+	} else {
+		lista := []itemFeira{}
+		for _, f := range vitrine {
+			lista = append(lista, itemFeira{f.ID, f.Nome, f.Cidade, f.UF, f.CapaURL, f.ProximaData,
+				acao{Tipo: "abrir_feira", FeiraID: f.ID}})
+		}
+		secoes = append(secoes, secao{ID: "feiras", Tipo: "prateleira_feiras",
+			Dados: map[string]any{"titulo": "Feiras", "itens": lista}}, dica)
+	}
+	return tela{ID: "home", Titulo: "Início", Secoes: secoes}
 }

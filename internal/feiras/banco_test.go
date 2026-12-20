@@ -97,8 +97,8 @@ func TestFluxoNoPostgres(t *testing.T) {
 
 	admin := novo()
 	admin.json("POST", "/login", `{"email":"admin@exemplo.invalid","senha":"senha-ficticia-123"}`, 200, "")
-	dono, donoID, _ := conta()
-	outro, outroID, _ := conta()
+	dono, donoID, donoEmail := conta()
+	outro, outroID, outroEmail := conta()
 
 	dono.json("POST", "/admin/codigos-dono", `{}`, 403, "sem_permissao")
 	codigo := admin.json("POST", "/admin/codigos-dono", `{"observacao":"teste (fictício)"}`, 201, "")["codigo"].(string)
@@ -154,14 +154,26 @@ func TestFluxoNoPostgres(t *testing.T) {
 	dono.json("DELETE", base+"/datas/"+nova, "", 204, "")
 	dono.json("DELETE", base+"/datas/"+nova, "", 404, "data_nao_encontrada")
 
-	// Gerente sem permissões; a rota de gerentes é do FG-038.
-	err = bd.Tx(context.Background(), donoID, banco.PapelUsuario, func(tx pgx.Tx) error {
-		_, err := tx.Exec(context.Background(), `insert into app.feira_gerentes
-			(feira_id, usuario_id, pode_editar_feira, pode_datas, adicionado_por) values ($1, $2, false, false, $3)`, id, outroID, donoID)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
+	gerentes := base + "/gerentes"
+	este := gerentes + "/" + outroID
+	outro.json("GET", gerentes, "", 404, "feira_nao_encontrada")
+	dono.json("POST", gerentes, `{"email":"ninguem@exemplo.invalid"}`, 404, "usuario_nao_encontrado")
+	dono.json("POST", gerentes, `{"email":"`+donoEmail+`"}`, 400, "dados_invalidos")
+	g := dono.json("POST", gerentes, `{"email":"`+outroEmail+`"}`, 201, "")
+	for nome, v := range g["permissoes"].(map[string]any) {
+		if v != true {
+			t.Fatal("permissão desligada: " + nome)
+		}
+	}
+	dono.json("POST", gerentes, `{"email":"`+outroEmail+`"}`, 409, "gerente_ja_adicionado")
+	sem := `{"editarFeira":false,"datas":false,"convidar":true,"remover":true,"verLotes":true,"bloquearLotes":true}`
+	outro.json("PUT", este, sem, 403, "sem_permissao")
+	outro.json("POST", gerentes, `{"email":"`+outroEmail+`"}`, 403, "sem_permissao")
+	outro.json("DELETE", gerentes+"/"+donoID, "", 403, "sem_permissao")
+	dono.json("PUT", este, `{"datas":false}`, 400, "dados_invalidos")
+	dono.json("PUT", este, sem, 200, "")
+	if outro.json("GET", gerentes, "", 200, "")["total"] != 1.0 {
+		t.Fatal("lista de gerentes")
 	}
 	minha := outro.json("GET", "/minhas-feiras", "", 200, "")["itens"].([]any)[0].(map[string]any)
 	if minha["papel"] != "gerente" || minha["proximaData"] != fixa["data"] || minha["permissoes"].(map[string]any)["datas"] != false {
@@ -170,6 +182,10 @@ func TestFluxoNoPostgres(t *testing.T) {
 	outro.json("PUT", base, dados, 403, "sem_permissao")
 	outro.foto("PUT", base+"/capa", "", 403)
 	outro.json("POST", base+"/datas", `{"data":"2099-01-02"}`, 403, "sem_permissao")
+
+	outro.json("DELETE", este, "", 204, "")
+	outro.json("GET", gerentes, "", 404, "feira_nao_encontrada")
+	dono.json("DELETE", este, "", 404, "gerente_nao_encontrado")
 
 	for range 4 { // o código repetido acima já contou uma no IP
 		outro.json("POST", "/codigos-dono/resgatar", `{"codigo":"ZZZZ-ZZZZ-ZZZZ"}`, 404, "codigo_invalido")
