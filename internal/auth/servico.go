@@ -12,15 +12,24 @@ import (
 
 	"github.com/leandrowanderley/feiragado-back/internal/banco"
 	httpapi "github.com/leandrowanderley/feiragado-back/internal/http"
+	"github.com/leandrowanderley/feiragado-back/internal/limite"
 )
 
-const duracaoSessao = 30 * 24 * time.Hour
+const (
+	duracaoSessao = 30 * 24 * time.Hour
+
+	maximoFalhas = 5 // por rota, IP e e-mail
+
+	// Tetos por IP, com folga para várias pessoas atrás do mesmo NAT de celular.
+	maximoLoginIP    = 20 // falhas
+	maximoCadastroIP = 10 // tentativas, inclusive as que criam conta
+)
 
 var errCredenciais = errors.New("credenciais inválidas")
 
 type Servico struct {
 	repo         repositorio
-	limite       *limitador
+	limite       *limite.Limitador
 	cookieSeguro bool
 	// hashFalso iguala o tempo de resposta quando o e-mail não existe.
 	hashFalso string
@@ -32,7 +41,7 @@ func Novo(r repositorio, cookieSeguro bool) *Servico {
 	if err != nil {
 		panic(err)
 	}
-	return &Servico{repo: r, limite: novoLimitador(), cookieSeguro: cookieSeguro, hashFalso: hashFalso}
+	return &Servico{repo: r, limite: limite.Novo(), cookieSeguro: cookieSeguro, hashFalso: hashFalso}
 }
 
 func novoID() string {
