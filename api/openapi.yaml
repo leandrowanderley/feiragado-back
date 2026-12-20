@@ -277,6 +277,7 @@ paths:
                 capa:
                   type: string
                   contentMediaType: image/jpeg
+                  description: JPEG ou PNG de até 4 MB (4194304 bytes)
             encoding:
               capa: { contentType: "image/jpeg, image/png" }
       responses:
@@ -287,7 +288,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/FeiraGestao"
         "400":
-          $ref: "#/components/responses/DadosInvalidos"
+          description: Corpo inválido (dados_invalidos) ou arquivo que não é JPEG nem PNG (foto_invalida)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
         "401":
           $ref: "#/components/responses/NaoAutenticado"
         "403":
