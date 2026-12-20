@@ -10,11 +10,16 @@ var versaoMinima = map[string]int{
 	"faixa_tipos_animal": 1,
 	"dica_seguranca":     1,
 	"vazio":              1,
+	"prateleira_feiras":  1,
+	"cabecalho_feira":    1,
+	"aviso":              1,
+	"bloco_texto":        1,
 }
 
 type acao struct {
 	Tipo       string            `json:"tipo"`
 	Parametros map[string]string `json:"parametros,omitempty"`
+	FeiraID    string            `json:"feiraId,omitempty"`
 }
 
 type secao struct {
