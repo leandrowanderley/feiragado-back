@@ -26,6 +26,32 @@ func (f *falso) pagina(_ context.Context, _, _ string, limite, pular int64) ([]T
 	return []Tipo{{"00000000-0000-4000-8000-000000000001", "bovino", "Bovino", &icone}}, 1, f.err
 }
 
+func (f *falso) cidades(_ context.Context, _, _, uf string, limite, pular int64) ([]Cidade, int64, error) {
+	f.limite, f.pular = limite, pular
+	return []Cidade{{2704302, "Maceió", uf}}, 1, f.err
+}
+
+func TestListarCidades(t *testing.T) {
+	casos := []struct {
+		consulta string
+		status   int
+		corpo    string
+	}{
+		{"?uf=AL", 200, `{"itens":[{"id":2704302,"nome":"Maceió","uf":"AL"}],"total":1,"pagina":1,"porPagina":200}`},
+		{"?uf=al", 400, `{"erro":{"codigo":"dados_invalidos","mensagem":"O campo uf é inválido."}}`},
+		{"?porPagina=201", 400, `{"erro":{"codigo":"dados_invalidos","mensagem":"O campo porPagina é inválido."}}`},
+	}
+	for _, c := range casos {
+		mux := http.NewServeMux()
+		(&Modulo{&falso{}}).Registrar(mux)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/cidades"+c.consulta, nil))
+		if w.Code != c.status || strings.TrimSpace(w.Body.String()) != c.corpo {
+			t.Errorf("%q: %d %s", c.consulta, w.Code, w.Body)
+		}
+	}
+}
+
 func pedir(repo paginador, consulta string) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
 	(&Modulo{repo}).Registrar(mux)

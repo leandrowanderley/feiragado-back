@@ -13,6 +13,7 @@ import (
 
 type paginador interface {
 	pagina(ctx context.Context, usuario, papel string, limite, pular int64) ([]Tipo, int64, error)
+	cidades(ctx context.Context, usuario, papel, uf string, limite, pular int64) ([]Cidade, int64, error)
 }
 
 type Modulo struct{ repo paginador }
@@ -21,6 +22,7 @@ func Novo(repo *Repo) *Modulo { return &Modulo{repo} }
 
 func (m *Modulo) Registrar(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/tipos-animal", m.listar)
+	mux.HandleFunc("GET /api/v1/cidades", m.listarCidades)
 }
 
 func inteiro(q url.Values, campo string, padrao, maximo int64) (int64, bool) {
