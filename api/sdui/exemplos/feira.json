@@ -1,0 +1,64 @@
+{
+  "versaoEsquema": 1,
+  "tela": {
+    "id": "feira",
+    "titulo": "Feira do Agreste (fictícia)",
+    "secoes": [
+      {
+        "id": "cabecalho",
+        "tipo": "cabecalho_feira",
+        "dados": {
+          "feiraId": "00000000-0000-4000-8000-000000000101",
+          "nome": "Feira do Agreste (fictícia)",
+          "cidade": "Arapiraca",
+          "uf": "AL",
+          "endereco": "Parque de Exposições, s/n (fictício)",
+          "horario": "06:00",
+          "capaUrl": "/api/v1/fotos/capas/feira-agreste.jpg",
+          "proximasDatas": [
+            { "data": "2026-12-21", "cancelada": false },
+            { "data": "2026-12-28", "cancelada": true },
+            { "data": "2027-01-04", "cancelada": false },
+            { "data": "2027-01-11", "cancelada": false }
+          ]
+        }
+      },
+      {
+        "id": "datas-canceladas",
+        "tipo": "aviso",
+        "dados": { "titulo": "Data cancelada", "texto": "Não haverá feira em 28/12. Motivo: recesso (fictício).", "estilo": "alerta" }
+      },
+      {
+        "id": "descricao",
+        "tipo": "bloco_texto",
+        "dados": { "titulo": "Sobre a feira", "texto": "Feira fictícia para testes." }
+      },
+      {
+        "id": "como-chegar",
+        "tipo": "bloco_texto",
+        "dados": { "titulo": "Como chegar", "texto": "Rodovia AL-220, km 1 (fictício)." }
+      },
+      {
+        "id": "estrutura",
+        "tipo": "bloco_texto",
+        "dados": { "titulo": "Estrutura", "texto": "Curral e embarcadouro." }
+      },
+      {
+        "id": "regras-taxas",
+        "tipo": "bloco_texto",
+        "dados": { "titulo": "Regras e taxas", "texto": "Sem taxa de entrada (fictício)." }
+      },
+      {
+        "id": "documentos",
+        "tipo": "bloco_texto",
+        "dados": { "titulo": "Documentos exigidos", "texto": "GTA e comprovante de vacinação." }
+      },
+      {
+        "id": "sem-lotes",
+        "tipo": "vazio",
+        "dados": { "titulo": "Ainda não há lotes", "texto": "Os lotes aparecem aqui antes do dia da feira." }
+      }
+    ]
+  },
+  "cacheAte": "2026-12-20T13:00:00-03:00"
+}
