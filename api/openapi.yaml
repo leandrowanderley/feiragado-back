@@ -18,7 +18,583 @@ tags:
   - name: conta
   - name: catalogo
   - name: telas
+  - name: dono
+  - name: feiras
 paths:
+  /codigos-dono/validar:
+    post:
+      tags: [dono]
+      operationId: validarCodigoDono
+      summary: Confere se o código de dono pode ser usado, sem gastá-lo
+      description: Aceita minúsculas, espaços e hífens. Divide o limite de tentativas com o resgate (5 erradas por IP e por conta a cada 15 minutos).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodigoDono"
+            example: { codigo: DEMA-DEMA-2345 }
+      responses:
+        "204":
+          description: Código válido
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "404":
+          $ref: "#/components/responses/CodigoInvalido"
+        "429":
+          $ref: "#/components/responses/MuitasTentativas"
+  /codigos-dono/resgatar:
+    post:
+      tags: [dono]
+      operationId: resgatarCodigoDono
+      summary: Usa o código e torna a conta logada dona de feira
+      description: O app cria a conta ou entra antes (rotas de conta). O código vale uma vez.
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodigoDono"
+      responses:
+        "200":
+          description: Conta agora é de dono (donoDeFeira true)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usuario"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "404":
+          $ref: "#/components/responses/CodigoInvalido"
+        "429":
+          $ref: "#/components/responses/MuitasTentativas"
+  /admin/codigos-dono:
+    post:
+      tags: [dono]
+      operationId: gerarCodigoDono
+      summary: Admin gera um código de uso único, válido por 7 dias
+      description: O código só aparece nesta resposta; o banco guarda o hash.
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                observacao:
+                  type: string
+                  maxLength: 200
+      responses:
+        "201":
+          description: Código gerado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [codigo, expiraEm]
+                properties:
+                  codigo:
+                    type: string
+                  expiraEm:
+                    type: string
+                    format: date-time
+              example: { codigo: DEMA-DEMA-2345, expiraEm: "2026-12-27T12:00:00-03:00" }
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+  /cidades:
+    get:
+      tags: [catalogo]
+      operationId: listarCidades
+      summary: Cidades das UFs ativas, por nome
+      security: []
+      parameters:
+        - name: uf
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[A-Z]{2}$"
+          example: AL
+        - name: pagina
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: porPagina
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 200 }
+      responses:
+        "200":
+          description: Uma página da lista
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [itens, total, pagina, porPagina]
+                properties:
+                  itens:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Cidade"
+                  total: { type: integer }
+                  pagina: { type: integer }
+                  porPagina: { type: integer }
+              example:
+                itens: [{ id: 2704302, nome: Maceió, uf: AL }]
+                total: 1
+                pagina: 1
+                porPagina: 200
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+  /minhas-feiras:
+    get:
+      tags: [feiras]
+      operationId: listarMinhasFeiras
+      summary: Feiras em que o usuário é dono ou gerente
+      security:
+        - sessao: []
+      responses:
+        "200":
+          description: Lista, vazia para quem não gerencia feira
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [itens, total, pagina, porPagina]
+                properties:
+                  itens:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FeiraResumo"
+                  total: { type: integer }
+                  pagina: { type: integer }
+                  porPagina: { type: integer }
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+  /feiras:
+    post:
+      tags: [feiras]
+      operationId: criarFeira
+      summary: Dono cria a feira com a foto de capa
+      description: Só quem é dono (donoDeFeira). A UF vem da cidade. Com diaSemana, as próximas 4 datas já são criadas.
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [dados, capa]
+              properties:
+                dados:
+                  $ref: "#/components/schemas/FeiraDados"
+                capa:
+                  type: string
+                  contentMediaType: image/jpeg
+                  description: JPEG ou PNG de até 4 MB (4194304 bytes)
+            encoding:
+              dados: { contentType: application/json }
+              capa: { contentType: "image/jpeg, image/png" }
+      responses:
+        "201":
+          description: Feira criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeiraGestao"
+        "400":
+          description: Corpo inválido (dados_invalidos) ou arquivo que não é JPEG nem PNG (foto_invalida)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "413":
+          $ref: "#/components/responses/FotoGrande"
+  /feiras/{feiraId}:
+    parameters:
+      - $ref: "#/components/parameters/FeiraId"
+    put:
+      tags: [feiras]
+      operationId: editarFeira
+      summary: Substitui os dados da feira
+      description: Permissão editar_feira. Mudar diaSemana exige também a permissão datas. O slug não muda.
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeiraDados"
+      responses:
+        "200":
+          description: Feira atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeiraGestao"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          $ref: "#/components/responses/FeiraNaoEncontrada"
+  /feiras/{feiraId}/capa:
+    parameters:
+      - $ref: "#/components/parameters/FeiraId"
+    put:
+      tags: [feiras]
+      operationId: trocarCapa
+      summary: Troca a foto de capa (permissão editar_feira)
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [capa]
+              properties:
+                capa:
+                  type: string
+                  contentMediaType: image/jpeg
+            encoding:
+              capa: { contentType: "image/jpeg, image/png" }
+      responses:
+        "200":
+          description: Capa trocada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeiraGestao"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          $ref: "#/components/responses/FeiraNaoEncontrada"
+        "413":
+          $ref: "#/components/responses/FotoGrande"
+  /feiras/{feiraId}/gestao:
+    parameters:
+      - $ref: "#/components/parameters/FeiraId"
+    get:
+      tags: [feiras]
+      operationId: obterGestaoFeira
+      summary: Dados e datas para dono e gerentes
+      description: Gera as datas da recorrência antes de responder. Quem não é dono nem gerente recebe 404.
+      security:
+        - sessao: []
+      responses:
+        "200":
+          description: Feira
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeiraGestao"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "404":
+          $ref: "#/components/responses/FeiraNaoEncontrada"
+  /feiras/{feiraId}/datas:
+    parameters:
+      - $ref: "#/components/parameters/FeiraId"
+    post:
+      tags: [feiras]
+      operationId: marcarData
+      summary: Marca uma data no calendário (permissão datas)
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data: { type: string, format: date }
+            example: { data: "2027-01-09" }
+      responses:
+        "201":
+          description: Data marcada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataFeira"
+        "400":
+          description: Data inválida ou passada (dados_invalidos)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          $ref: "#/components/responses/FeiraNaoEncontrada"
+        "409":
+          description: A data já existe, mesmo que cancelada (data_ja_existe)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+  /feiras/{feiraId}/datas/{dataId}:
+    parameters:
+      - $ref: "#/components/parameters/FeiraId"
+      - name: dataId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [feiras]
+      operationId: mudarSituacaoData
+      summary: Cancela ou reativa uma data (permissão datas)
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [agendada, cancelada] }
+                motivo:
+                  type: string
+                  maxLength: 300
+                  description: Opcional, só ao cancelar
+      responses:
+        "200":
+          description: Data atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataFeira"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          description: feira_nao_encontrada ou data_nao_encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+        "409":
+          description: Data passada não muda (data_passada)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+    delete:
+      tags: [feiras]
+      operationId: apagarData
+      summary: Apaga uma data futura marcada no calendário (permissão datas)
+      security:
+        - sessao: []
+      responses:
+        "204":
+          description: Apagada
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          description: feira_nao_encontrada ou data_nao_encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+        "409":
+          description: Data do dia fixo não é apagada, só cancelada (data_recorrente); data passada (data_passada)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+  /feiras/{feiraId}/gerentes:
+    parameters:
+      - $ref: "#/components/parameters/FeiraId"
+    get:
+      tags: [feiras]
+      operationId: listarGerentes
+      summary: Gerentes da feira (dono e gerentes)
+      security:
+        - sessao: []
+      responses:
+        "200":
+          description: Lista
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [itens, total, pagina, porPagina]
+                properties:
+                  itens:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Gerente"
+                  total: { type: integer }
+                  pagina: { type: integer }
+                  porPagina: { type: integer }
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "404":
+          $ref: "#/components/responses/FeiraNaoEncontrada"
+    post:
+      tags: [feiras]
+      operationId: adicionarGerente
+      summary: Dono adiciona gerente pelo e-mail de quem já tem conta
+      description: Entra com todas as permissões ligadas. A busca por telefone chega com o WhatsApp (M3).
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        "201":
+          description: Gerente adicionado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Gerente"
+        "400":
+          description: E-mail inválido ou do próprio dono (dados_invalidos)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          description: feira_nao_encontrada ou usuario_nao_encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+        "409":
+          description: Já é gerente (gerente_ja_adicionado)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+  /feiras/{feiraId}/gerentes/{usuarioId}:
+    parameters:
+      - $ref: "#/components/parameters/FeiraId"
+      - name: usuarioId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [feiras]
+      operationId: configurarGerente
+      summary: Dono define as permissões do gerente
+      security:
+        - sessao: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Permissoes"
+      responses:
+        "200":
+          description: Gerente atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Gerente"
+        "400":
+          $ref: "#/components/responses/DadosInvalidos"
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          description: feira_nao_encontrada ou gerente_nao_encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+    delete:
+      tags: [feiras]
+      operationId: removerGerente
+      summary: Dono remove um gerente, ou o gerente sai
+      security:
+        - sessao: []
+      responses:
+        "204":
+          description: Removido
+        "401":
+          $ref: "#/components/responses/NaoAutenticado"
+        "403":
+          $ref: "#/components/responses/SemPermissao"
+        "404":
+          description: feira_nao_encontrada ou gerente_nao_encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
+  /fotos/capas/{arquivo}:
+    get:
+      tags: [feiras]
+      operationId: obterCapa
+      summary: Arquivo da foto de capa
+      security: []
+      parameters:
+        - name: arquivo
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9-]+\\.(jpg|png)$"
+      responses:
+        "200":
+          description: Imagem
+          content:
+            image/jpeg:
+              schema: { type: string, contentMediaType: image/jpeg }
+            image/png:
+              schema: { type: string, contentMediaType: image/png }
+        "404":
+          description: foto_nao_encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Erro"
   /saude:
     get:
       tags: [sistema]
@@ -199,7 +775,9 @@ paths:
       summary: Tela montada pelo servidor (SDUI)
       description: |
         O formato completo das seções e ações está em sdui/esquema-v1.json, e há um exemplo por tela em sdui/exemplos.
-        No M1 existe só a tela home. Parâmetros extras da tela vão na query.
+        Telas: home (M1; no M2 ganha a prateleira de feiras, ver exemplos/home_com_feiras.json) e feira (M2, exige feiraId na query;
+        feira inexistente ou suspensa responde 404 feira_nao_encontrada e sem feiraId responde 400). Parâmetros extras vão na query.
+        Caminhos de imagem (capaUrl) começam em /api/v1 e o app resolve contra o host da API.
         Componente mais novo que X-Esquema-Versao não é enviado.
         Telefone só vai para quem tem sessão válida (ação abrir_whatsapp). Para visitante, o servidor manda a ação entrar, sem número.
         A resposta vai sempre com Cache-Control no-store. O cache de tela do app (para abrir sem rede) não guarda ações com telefone
@@ -215,6 +793,13 @@ paths:
             type: string
             pattern: "^[a-z_]+$"
           example: home
+        - name: feiraId
+          in: query
+          required: false
+          description: Só para a tela feira
+          schema:
+            type: string
+            format: uuid
         - name: X-App-Versao
           in: header
           required: false
@@ -244,7 +829,7 @@ paths:
         "400":
           $ref: "#/components/responses/DadosInvalidos"
         "404":
-          description: Tela não existe (codigo tela_nao_encontrada)
+          description: Tela não existe (tela_nao_encontrada) ou feira não visível (feira_nao_encontrada)
           content:
             application/json:
               schema:
@@ -257,12 +842,52 @@ components:
       type: apiKey
       in: cookie
       name: feiragado_sessao
+  parameters:
+    FeiraId:
+      name: feiraId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   headers:
     CookieSessao:
       description: Cookie feiragado_sessao, HttpOnly, SameSite=Lax, Path=/, 30 dias, Secure fora do ambiente local. Na saída vem expirado.
       schema:
         type: string
   responses:
+    SemPermissao:
+      description: Logado sem poder para a ação (codigo sem_permissao)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Erro"
+          example:
+            erro: { codigo: sem_permissao, mensagem: Você não tem permissão para isso. }
+    FeiraNaoEncontrada:
+      description: Feira não existe ou não é visível para o usuário (codigo feira_nao_encontrada)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Erro"
+          example:
+            erro: { codigo: feira_nao_encontrada, mensagem: Feira não encontrada. }
+    CodigoInvalido:
+      description: Código não existe, já foi usado, foi revogado ou venceu (codigo codigo_invalido)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Erro"
+          example:
+            erro: { codigo: codigo_invalido, mensagem: Código inválido ou já usado. }
+    FotoGrande:
+      description: Foto acima de 4 MB (codigo foto_grande)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Erro"
+          example:
+            erro: { codigo: foto_grande, mensagem: A foto precisa ter até 4 MB. }
     DadosInvalidos:
       description: Corpo ou parâmetro inválido (codigo dados_invalidos)
       content:
@@ -366,6 +991,119 @@ components:
         email: pessoa@exemplo.invalid
         papel: usuario
         donoDeFeira: false
+    CodigoDono:
+      type: object
+      required: [codigo]
+      properties:
+        codigo:
+          type: string
+          minLength: 12
+          maxLength: 20
+    Cidade:
+      type: object
+      required: [id, nome, uf]
+      properties:
+        id:
+          type: integer
+          description: Código IBGE
+        nome: { type: string }
+        uf: { type: string }
+    FeiraDados:
+      type: object
+      required: [nome, cidadeId, endereco, horarioAbertura]
+      properties:
+        nome: { type: string, minLength: 3, maxLength: 120 }
+        cidadeId: { type: integer }
+        endereco: { type: string, minLength: 1, maxLength: 300 }
+        horarioAbertura: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+        descricao: { type: [string, "null"], maxLength: 2000 }
+        latitude:
+          type: [number, "null"]
+          minimum: -90
+          maximum: 90
+          description: Latitude e longitude vão juntas ou nenhuma
+        longitude: { type: [number, "null"], minimum: -180, maximum: 180 }
+        comoChegar: { type: [string, "null"], maxLength: 2000 }
+        estrutura: { type: [string, "null"], maxLength: 2000 }
+        regrasTaxas: { type: [string, "null"], maxLength: 2000 }
+        documentosExigidos: { type: [string, "null"], maxLength: 2000 }
+        diaSemana:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 7
+          description: ISO, 1 é segunda. Nulo usa só o calendário
+    Permissoes:
+      type: object
+      required: [editarFeira, datas, convidar, remover, verLotes, bloquearLotes]
+      properties:
+        editarFeira: { type: boolean }
+        datas: { type: boolean }
+        convidar: { type: boolean }
+        remover: { type: boolean }
+        verLotes: { type: boolean }
+        bloquearLotes: { type: boolean }
+    DataFeira:
+      type: object
+      required: [id, data, origem, status]
+      properties:
+        id: { type: string, format: uuid }
+        data: { type: string, format: date }
+        origem: { type: string, enum: [recorrencia, calendario] }
+        status: { type: string, enum: [agendada, cancelada] }
+        motivoCancelamento: { type: [string, "null"] }
+    FeiraResumo:
+      type: object
+      required: [id, nome, cidade, uf, capaUrl, status, papel, permissoes]
+      properties:
+        id: { type: string, format: uuid }
+        nome: { type: string }
+        cidade: { type: string }
+        uf: { type: string }
+        capaUrl: { type: string }
+        status: { type: string, enum: [ativa, suspensa] }
+        papel: { type: string, enum: [dono, gerente] }
+        permissoes:
+          $ref: "#/components/schemas/Permissoes"
+        proximaData:
+          type: [string, "null"]
+          format: date
+          description: Primeira data agendada de hoje em diante
+    FeiraGestao:
+      allOf:
+        - $ref: "#/components/schemas/FeiraResumo"
+        - $ref: "#/components/schemas/FeiraDados"
+        - type: object
+          required: [datas]
+          properties:
+            datas:
+              type: array
+              description: Todas as datas de hoje em diante, em ordem
+              items:
+                $ref: "#/components/schemas/DataFeira"
+      example:
+        id: 00000000-0000-4000-8000-000000000101
+        nome: Feira do Agreste (fictícia)
+        cidade: Arapiraca
+        uf: AL
+        cidadeId: 2700300
+        endereco: Parque de Exposições, s/n (fictício)
+        horarioAbertura: "06:00"
+        diaSemana: 1
+        capaUrl: /api/v1/fotos/capas/feira-agreste.jpg
+        status: ativa
+        papel: dono
+        permissoes: { editarFeira: true, datas: true, convidar: true, remover: true, verLotes: true, bloquearLotes: true }
+        proximaData: "2026-12-21"
+        datas:
+          - { id: 00000000-0000-4000-8000-000000000201, data: "2026-12-21", origem: recorrencia, status: agendada }
+    Gerente:
+      type: object
+      required: [usuarioId, nome, permissoes]
+      properties:
+        usuarioId: { type: string, format: uuid }
+        nome: { type: string }
+        permissoes:
+          $ref: "#/components/schemas/Permissoes"
     TipoAnimal:
       type: object
       required: [id, slug, nome]

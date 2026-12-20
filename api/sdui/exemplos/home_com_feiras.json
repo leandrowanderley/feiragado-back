@@ -1,0 +1,56 @@
+{
+  "versaoEsquema": 1,
+  "tela": {
+    "id": "home",
+    "titulo": "Início",
+    "secoes": [
+      {
+        "id": "busca",
+        "tipo": "busca_topo",
+        "dados": { "placeholder": "Buscar boi, cidade, feira" },
+        "acao": { "tipo": "abrir_busca" }
+      },
+      {
+        "id": "tipos",
+        "tipo": "faixa_tipos_animal",
+        "dados": {
+          "itens": [
+            {
+              "slug": "bovino",
+              "nome": "Bovino",
+              "icone": "bovino",
+              "acao": { "tipo": "abrir_busca", "parametros": { "tipoAnimal": "bovino" } }
+            }
+          ]
+        }
+      },
+      {
+        "id": "feiras",
+        "tipo": "prateleira_feiras",
+        "dados": {
+          "titulo": "Feiras",
+          "itens": [
+            {
+              "feiraId": "00000000-0000-4000-8000-000000000101",
+              "nome": "Feira do Agreste (fictícia)",
+              "cidade": "Arapiraca",
+              "uf": "AL",
+              "capaUrl": "/api/v1/fotos/capas/feira-agreste.jpg",
+              "proximaData": "2026-12-21",
+              "acao": { "tipo": "abrir_feira", "feiraId": "00000000-0000-4000-8000-000000000101" }
+            }
+          ]
+        }
+      },
+      {
+        "id": "dica",
+        "tipo": "dica_seguranca",
+        "dados": {
+          "titulo": "Negocie com segurança",
+          "texto": "Veja os animais e os documentos antes de pagar."
+        }
+      }
+    ]
+  },
+  "cacheAte": "2026-12-21T12:00:00-03:00"
+}
