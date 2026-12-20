@@ -1,14 +1,10 @@
 package feiras
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"log/slog"
 	"mime"
@@ -18,6 +14,7 @@ import (
 	"time"
 
 	"github.com/leandrowanderley/feiragado-back/internal/armazenamento"
+	"github.com/leandrowanderley/feiragado-back/internal/foto"
 	httpapi "github.com/leandrowanderley/feiragado-back/internal/http"
 )
 
@@ -28,7 +25,7 @@ const (
 )
 
 var (
-	errFotoGrande   = &recusa{http.StatusRequestEntityTooLarge, "foto_grande", "A foto precisa ter até 4 MB."}
+	errFotoGrande   = &recusa{http.StatusRequestEntityTooLarge, "foto_grande", "A foto precisa ter até 4 MB e até 25 megapixels."}
 	errFotoInvalida = &recusa{http.StatusBadRequest, "foto_invalida", "Envie uma foto JPEG ou PNG."}
 	errEnvio        = &recusa{http.StatusBadRequest, "dados_invalidos", "Envio inválido."}
 )
@@ -91,21 +88,14 @@ func lerEnvio(w http.ResponseWriter, r *http.Request, comDados bool) (e envio, e
 	if e.capa == nil || (comDados && e.dados == nil) {
 		return e, errEnvio
 	}
-	if e.ext, err = extensao(e.capa); err != nil {
-		return e, err
-	}
-	return e, nil
-}
-
-func extensao(foto []byte) (string, error) {
-	_, formato, err := image.DecodeConfig(bytes.NewReader(foto))
+	e.capa, e.ext, err = foto.Preparar(r.Context(), e.capa, fotoMaxima)
 	switch {
-	case err == nil && formato == "jpeg":
-		return ".jpg", nil
-	case err == nil && formato == "png":
-		return ".png", nil
+	case errors.Is(err, foto.ErrInvalida):
+		return e, errFotoInvalida
+	case errors.Is(err, foto.ErrGrande):
+		return e, errFotoGrande
 	}
-	return "", errFotoInvalida
+	return e, err
 }
 
 // gravarCapa devolve o nome novo do arquivo, que é o que o banco guarda.

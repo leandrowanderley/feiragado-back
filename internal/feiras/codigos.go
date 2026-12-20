@@ -49,16 +49,17 @@ func codigoInvalido(w http.ResponseWriter) {
 }
 
 // conferir reserva a tentativa no IP e na conta e só a mantém se o código estiver errado.
-func (m *Modulo) conferir(w http.ResponseWriter, r *http.Request, fn func(q *Queries, hash []byte) (bool, error)) {
+// Só devolve true depois do commit; em false a resposta de erro já foi escrita.
+func (m *Modulo) conferir(w http.ResponseWriter, r *http.Request, fn func(q *Queries, hash []byte) (bool, error)) bool {
 	var p struct {
 		Codigo string `json:"codigo"`
 	}
 	if !httpapi.LerJSON(w, r, corpoCodigo, &p) {
-		return
+		return false
 	}
 	if n := utf8.RuneCountInString(p.Codigo); n < 12 || n > 20 {
 		httpapi.DadosInvalidos(w, "Informe o código completo.")
-		return
+		return false
 	}
 	chaves := []string{"codigo ip " + limite.Origem(r.RemoteAddr)}
 	if id := httpapi.SessaoDe(r.Context()).UsuarioID; id != "" {
@@ -70,7 +71,7 @@ func (m *Modulo) conferir(w http.ResponseWriter, r *http.Request, fn func(q *Que
 				m.limite.Devolver(c)
 			}
 			httpapi.Falha(w, http.StatusTooManyRequests, "muitas_tentativas", "Muitas tentativas. Espere um pouco e tente de novo.")
-			return
+			return false
 		}
 	}
 	var certo bool
@@ -88,23 +89,24 @@ func (m *Modulo) conferir(w http.ResponseWriter, r *http.Request, fn func(q *Que
 		responderErro(w, "conferir código de dono", err)
 	case !certo:
 		codigoInvalido(w)
+	default:
+		return true
 	}
+	return false
 }
 
 func (m *Modulo) validarCodigo(w http.ResponseWriter, r *http.Request) {
-	m.conferir(w, r, func(q *Queries, hash []byte) (bool, error) {
-		valido, err := q.CodigoValido(r.Context(), hash)
-		if err == nil && valido {
-			w.WriteHeader(http.StatusNoContent)
-		}
-		return valido, err
-	})
+	if m.conferir(w, r, func(q *Queries, hash []byte) (bool, error) {
+		return q.CodigoValido(r.Context(), hash)
+	}) {
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (m *Modulo) resgatarCodigo(w http.ResponseWriter, r *http.Request) {
 	s := httpapi.SessaoDe(r.Context())
 	var usuario usuarioJSON
-	m.conferir(w, r, func(q *Queries, hash []byte) (bool, error) {
+	if m.conferir(w, r, func(q *Queries, hash []byte) (bool, error) {
 		ok, err := q.ResgatarCodigo(r.Context(), hash)
 		if err != nil || !ok {
 			return ok, err
@@ -112,9 +114,7 @@ func (m *Modulo) resgatarCodigo(w http.ResponseWriter, r *http.Request) {
 		u, err := q.Eu(r.Context())
 		usuario = usuarioJSON{ID: u.ID, Nome: u.Nome, Email: u.Email, Papel: s.Papel, DonoDeFeira: true}
 		return ok, err
-	})
-	// Só responde depois do commit.
-	if usuario.ID != "" {
+	}) {
 		httpapi.JSON(w, http.StatusOK, usuario)
 	}
 }
