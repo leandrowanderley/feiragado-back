@@ -518,7 +518,7 @@ paths:
                 $ref: "#/components/schemas/Erro"
         "429":
           $ref: "#/components/responses/MuitasTentativas"
-/feiras/{feiraId}/gerentes/{usuarioId}:
+  /feiras/{feiraId}/gerentes/{usuarioId}:
     parameters:
       - $ref: "#/components/parameters/FeiraId"
       - name: usuarioId
