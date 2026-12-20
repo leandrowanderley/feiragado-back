@@ -516,7 +516,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Erro"
-  /feiras/{feiraId}/gerentes/{usuarioId}:
+        "429":
+          $ref: "#/components/responses/MuitasTentativas"
+/feiras/{feiraId}/gerentes/{usuarioId}:
     parameters:
       - $ref: "#/components/parameters/FeiraId"
       - name: usuarioId
