@@ -56,6 +56,10 @@ func (m *Modulo) Registrar(mux *http.ServeMux) {
 	logado("POST /api/v1/feiras/{feiraId}/datas", m.marcarData)
 	logado("PUT /api/v1/feiras/{feiraId}/datas/{dataId}", m.mudarData)
 	logado("DELETE /api/v1/feiras/{feiraId}/datas/{dataId}", m.apagarData)
+	logado("GET /api/v1/feiras/{feiraId}/gerentes", m.listarGerentes)
+	logado("POST /api/v1/feiras/{feiraId}/gerentes", m.adicionarGerente)
+	logado("PUT /api/v1/feiras/{feiraId}/gerentes/{usuarioId}", m.configurarGerente)
+	logado("DELETE /api/v1/feiras/{feiraId}/gerentes/{usuarioId}", m.removerGerente)
 	mux.HandleFunc("GET /api/v1/fotos/capas/{arquivo}", m.capa)
 }
 

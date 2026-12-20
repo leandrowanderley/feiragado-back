@@ -97,3 +97,63 @@ delete from app.feira_datas where id = sqlc.arg(id);
 select p.usuario_id as id, p.nome, u.email
 from app.perfis p join autenticacao.usuarios u on u.id = p.usuario_id
 where p.usuario_id = app.usuario_id();
+
+-- name: PapelNaFeira :one
+select app.eh_gestor(sqlc.arg(feira_id))::boolean as gestor, app.eh_dono(sqlc.arg(feira_id))::boolean as dono,
+  coalesce(app.usuario_id()::text, '')::text as eu;
+
+-- name: BuscarUsuario :one
+select u.id::text as id, u.nome::text as nome from app.buscar_usuario(sqlc.arg(termo)) as u(id, nome);
+
+-- name: ListarGerentes :many
+select g.usuario_id, p.nome, g.pode_editar_feira, g.pode_datas, g.pode_convidar, g.pode_remover,
+  g.pode_ver_lotes, g.pode_bloquear_lotes
+from app.feira_gerentes g
+join app.perfis p on p.usuario_id = g.usuario_id
+where g.feira_id = sqlc.arg(feira_id)
+order by p.nome, g.usuario_id;
+
+-- name: InserirGerente :exec
+insert into app.feira_gerentes (feira_id, usuario_id) values (sqlc.arg(feira_id), sqlc.arg(usuario_id));
+
+-- name: ConfigurarGerente :one
+update app.feira_gerentes g set pode_editar_feira = sqlc.arg(editar_feira), pode_datas = sqlc.arg(datas),
+  pode_convidar = sqlc.arg(convidar), pode_remover = sqlc.arg(remover), pode_ver_lotes = sqlc.arg(ver_lotes),
+  pode_bloquear_lotes = sqlc.arg(bloquear_lotes)
+from app.perfis p
+where g.feira_id = sqlc.arg(feira_id) and g.usuario_id = sqlc.arg(usuario_id) and p.usuario_id = g.usuario_id
+returning p.nome;
+
+-- name: RemoverGerente :execrows
+delete from app.feira_gerentes where feira_id = sqlc.arg(feira_id) and usuario_id = sqlc.arg(usuario_id);
+
+-- name: GerarDatasDasAtivas :exec
+select app.gerar_datas(f.id) from app.feiras f where f.status = 'ativa' and f.dia_semana is not null;
+
+-- name: Prateleira :many
+select f.id, f.nome, c.nome as cidade, f.uf::text as uf, f.capa_caminho,
+  coalesce(p.data::text, '')::text as proxima_data
+from app.feiras f
+join app.cidades c on c.codigo_ibge = f.cidade_id
+left join lateral (select min(d.data) as data from app.feira_datas d
+  where d.feira_id = f.id and d.status = 'agendada' and d.data >= app.hoje()) p on true
+where f.status = 'ativa'
+order by p.data nulls last, f.nome, f.id
+limit 20;
+
+-- name: FeiraPublica :one
+select f.id, f.nome, c.nome as cidade, f.uf::text as uf, f.capa_caminho, f.endereco,
+  to_char(f.horario_abertura, 'HH24:MI')::text as horario_abertura, f.descricao, f.como_chegar, f.estrutura,
+  f.regras_taxas, f.documentos_exigidos
+from app.feiras f
+join app.cidades c on c.codigo_ibge = f.cidade_id
+where f.id = sqlc.arg(id) and f.status = 'ativa';
+
+-- name: ProximasDatas :many
+select data::text as data, (status = 'cancelada')::boolean as cancelada, motivo_cancelamento
+from app.feira_datas where feira_id = sqlc.arg(feira_id) and data >= app.hoje()
+order by data
+limit 4;
+
+-- name: RegistrarAcesso :exec
+select app.registrar_evento('acesso_feira', sqlc.arg(feira_id), null);
